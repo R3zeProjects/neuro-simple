@@ -13,12 +13,14 @@ class NexusEngine:
 
     def __init__(self, *, weightopt_archive=None, weightopt_mode="packed",
                  acsoe_model_path=None, acsoe_work_dir=None, acsoe_executable=None,
+                 acsoe_retain_latest=False,
                  **memory_options):
         if (acsoe_model_path is None) != (acsoe_work_dir is None):
             raise ValueError("acsoe_model_path and acsoe_work_dir must be provided together")
         self.memory = NexusMemory(**memory_options)
         self.acsoe = (
-            ACSOEClient(acsoe_model_path, work_dir=acsoe_work_dir, executable=acsoe_executable)
+            ACSOEClient(acsoe_model_path, work_dir=acsoe_work_dir, executable=acsoe_executable,
+                        retain_latest=acsoe_retain_latest)
             if acsoe_model_path is not None and acsoe_work_dir is not None else None
         )
         self.weightopt = (

@@ -20,7 +20,7 @@ Geometry geometry(const Gguf& g){
     auto t=g.tensors.find("token_embd.weight");require(t!=g.tensors.end(),"missing embeddings");i.vocab=t->second.out;require(i.vocab&&i.vocab<=1000000,"unsupported vocabulary size");return a;
 }
 std::vector<float> rms(Gguf& g,const Tensor& w,std::span<const float> x,double eps){auto y=g.row(w,0);double ss=0;for(auto v:x)ss+=double(v)*v;auto r=1/std::sqrt(ss/x.size()+eps);for(std::size_t j=0;j<x.size();++j)y[j]=float(y[j]*x[j]*r);finite(y);return y;}
-void rope(std::vector<float>& x,std::size_t heads,std::size_t dim,std::size_t pos,double base){for(std::size_t h=0;h<heads;++h)for(std::size_t j=0;j<dim;j+=2){auto a=double(pos)*std::pow(base,-double(j)/dim);auto c=std::cos(a),s=std::sin(a);auto& u=x[h*dim+j];auto& v=x[h*dim+j+1];auto tmp=float(u*c-v*s);v=float(u*s+v*c);u=tmp;}}
+void rope(std::vector<float>& x,std::size_t heads,std::size_t dim,std::size_t pos,double base){for(std::size_t j=0;j<dim;j+=2){auto a=double(pos)*std::pow(base,-double(j)/dim);auto c=std::cos(a),s=std::sin(a);for(std::size_t h=0;h<heads;++h){auto& u=x[h*dim+j];auto& v=x[h*dim+j+1];auto tmp=float(u*c-v*s);v=float(u*s+v*c);u=tmp;}}}
 void residual(std::vector<float>& x,std::span<const float> y){require(x.size()==y.size(),"residual mismatch");for(std::size_t j=0;j<x.size();++j)x[j]+=y[j];finite(x);}
 std::string layer_name(std::size_t l){return "layer-"+std::to_string(l)+".kv";}
 struct WorkDir { fs::path path; bool constructing=true; explicit WorkDir(fs::path p):path(std::move(p)){require(fs::create_directory(path),"work directory must be new (parent must exist)");} ~WorkDir(){if(constructing){std::error_code e;fs::remove_all(path,e);}} };
@@ -37,10 +37,11 @@ public:
     template<class Fn>void visit(std::size_t layer,std::size_t visible,Fn fn){
         auto& f=files_.at(layer);
         for(std::size_t first=0;first<visible;){auto n=std::min(cfg_.page_tokens,visible-first);auto it=std::find_if(cache_.begin(),cache_.end(),[&](const Page& p){return p.layer==layer&&p.first==first;});
-            // A full page at the current uncommitted position must never enter cache.
-            if(it!=cache_.end()){require(it->data.size()==mul(n,width_),"invalid cache page");++stats_.cache_hits;cache_.splice(cache_.begin(),cache_,it);fn(std::span<const float>(cache_.front().data),n);}
-            else {++stats_.cache_misses;bool cacheable=cfg_.cache_pages&&n==cfg_.page_tokens&&first+n<visible;
-                if(cacheable&&cache_.size()>=cfg_.cache_pages)cache_.pop_back();
+            // Full immutable prefix pages are read on every subsequent token.
+            // Do not evict them in a sequential scan: LRU thrashes once the
+            // history exceeds the global cache budget. Leave the active page uncached.
+            if(it!=cache_.end()){require(it->data.size()==mul(n,width_),"invalid cache page");++stats_.cache_hits;fn(std::span<const float>(it->data),n);}
+            else {++stats_.cache_misses;bool cacheable=cache_.size()<cfg_.cache_pages&&n==cfg_.page_tokens&&first+n<visible;
                 std::vector<float> page(mul(n,width_));seek(f,layer_bytes(first));read(f,page.data(),page.size()*sizeof(float));finite(page);stats_.kv_read_bytes+=layer_bytes(n);
                 auto bytes=add(layer_bytes(n),mul(cache_.size(),layer_bytes(cfg_.page_tokens)));stats_.peak_page_bytes=std::max(stats_.peak_page_bytes,bytes);fn(std::span<const float>(page),n);
                 if(cacheable)cache_.push_front(Page{layer,first,std::move(page)});

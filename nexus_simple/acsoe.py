@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+import warnings
 import subprocess
 import sys
 import tempfile
@@ -17,7 +19,7 @@ class ACSOEClient:
 
     def __init__(self, model_path, *, work_dir, executable=None, page_tokens=128,
                  cache_pages=8, chunk_tokens=128, max_context=None,
-                 allow_extended=False):
+                 allow_extended=False, retain_latest=False):
         self.model_path = Path(model_path).resolve()
         if not self.model_path.is_file():
             raise FileNotFoundError(self.model_path)
@@ -35,6 +37,7 @@ class ACSOEClient:
         self.chunk_tokens = chunk_tokens
         self.max_context = max_context
         self.allow_extended = allow_extended
+        self.retain_latest = retain_latest
         self._checkpoint: Path | None = None
         self._sequence = 0
 
@@ -85,13 +88,29 @@ class ACSOEClient:
                                        encoding="utf-8", errors="replace")
         finally:
             text_path.unlink(missing_ok=True)
-        self._checkpoint = checkpoint
         output = completed.stdout
         pieces = re.search(r"^generated_pieces=(.*)$", output, re.MULTILINE)
         stats = _STATS.search(output)
         if stats is None:
             raise RuntimeError("ACSOE output did not include session statistics")
         values = [int(value) for value in stats.groups()]
+        previous = self._checkpoint
+        self._checkpoint = checkpoint
+        if self.retain_latest:
+            # Keep only the newest complete snapshot. Old returned checkpoint paths
+            # are intentionally invalidated in this opt-in mode.
+            if not checkpoint.is_dir():
+                self._checkpoint = previous
+                raise RuntimeError("ACSOE did not create its checkpoint")
+            for obsolete in (work, previous):
+                if obsolete is None:
+                    continue
+                try:
+                    shutil.rmtree(obsolete)
+                except FileNotFoundError:
+                    pass
+                except OSError as error:
+                    warnings.warn(f"ACSOE could not remove {obsolete}: {error}", RuntimeWarning)
         return {
             "text": pieces.group(1).strip() if pieces else "",
             "stats": dict(zip(("tokens", "layers", "vocab", "trained_context", "kv_bytes",
