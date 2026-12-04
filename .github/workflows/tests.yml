@@ -51,6 +51,7 @@ jobs:
           python -S -m unittest discover -s tests -p test_offline.py -v
           python -S -m unittest discover -s tests -p test_local_llm.py -v
           python -S -m unittest discover -s tests -p test_resource_paths.py -v
+          python -S -m unittest discover -s tests -p test_round2.py -v
 
   python-tests:
     name: Research / ${{ matrix.os }} / Python ${{ matrix.python }}
@@ -86,6 +87,9 @@ jobs:
           python -m coverage report
           python -m coverage xml -o coverage.xml
           python -m pip freeze --all > dependency-versions.txt
+      - name: Dense versus compact BPCN on the bundled checkpoint
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: python benchmarks/bpcn_ab.py --out artifacts/bpcn_ab.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -93,6 +97,7 @@ jobs:
           path: |
             coverage.xml
             dependency-versions.txt
+            artifacts/bpcn_ab.json
           if-no-files-found: warn
           retention-days: 14
 
@@ -220,6 +225,11 @@ jobs:
           ref: 503059e5d7f4c16eb4c04d5972de495ac74a0a56
           path: _baseline
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 411d4add3bd1cfd8d9902f36d48a192efff8ed38
+          path: _previous
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -227,6 +237,8 @@ jobs:
       - run: python -m pip install 'numpy>=1.26'
       - name: Compare Python retrieval and resource consumption
         run: python benchmarks/resource_ab.py --baseline _baseline --candidate . --out artifacts/resource_ab.json
+      - name: Three-way BM25, sparse SQLite and hash A/B/C
+        run: python benchmarks/round2_ab.py --original _baseline --previous _previous --candidate . --out artifacts/round2_ab.json
       - name: Compile identical native configurations
         run: |
           cmake -S nexus_simple/native/acsoe -B build/acsoe -DCMAKE_BUILD_TYPE=Release

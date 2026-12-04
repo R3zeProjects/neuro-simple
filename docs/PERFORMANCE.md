@@ -40,6 +40,22 @@ python benchmarks/gpu.py --model qwen3-8b --ctx 4096 --out gpu_ab.json
 
 ## Limits and open items
 
-The prior measured vector RAM, first-search and retained-file improvements are workload-specific. There is no evidence for a 5–10x improvement of all resources simultaneously. RNC BPCN archives still restore dense FP32 tensors; packed execution and actual GPU/VRAM savings require separate implementation and tests. The legacy SQLite raw BLOB/JSON discriminator and duplicate-turn-ID semantics remain known limitations requiring a versioned storage/identity contract. No training benchmark or all historical experiments are included in active CI.
+The prior measured vector RAM, first-search and retained-file improvements are workload-specific. There is no evidence for a 5–10x improvement of all resources simultaneously. RNC BPCN archives still initially restore dense FP32 tensors; the opt-in compact CPU runtime then converts the recurrent matrix to CSR. Direct RNC-native execution and actual GPU/VRAM savings remain unverified. The legacy SQLite BLOB/JSON discriminator now falls back to raw FP32 for invalid JSON; fully ambiguous legacy payloads and duplicate-turn-ID semantics remain limitations. No training benchmark or all historical experiments are included in active CI.
 
 See [MEASUREMENTS.md](MEASUREMENTS.md) for the latest local A/B summary, including regressions and unmeasured resources.
+
+
+## Round 2 opt-in profiles and verification
+
+- `NexusMemory(vector_sqlite_compression=True, ...)` or `VectorDBConfig(sqlite_compression=True)` writes versioned lossless zlib BLOBs only when smaller than raw FP32. Old and new rows may coexist and the new reader works regardless of the write flag. Previous software cannot read compressed rows; back up first and use an explicit export/rebuild to downgrade. Existing rows are not retroactively compressed. Sparse vectors benefit most; decompression increases reopen CPU time.
+- `NexusMemory(bpcn_compact_recurrence=True, ...)` or `BPCNEngine(compact_recurrence=True)` enables inference-only CPU FP32 CSR recurrence with int32 indices, discards the dense recurrent matrix and training topology masks after loading, and rejects training/checkpoint export. It does not reduce dense load-time peak and does not implement GPU inference. Reload the original archive for training. Floating-point reduction order changes; tests compare state with `atol=2e-6, rtol=1e-5` and budget gates.
+- BM25 stores flat uint32 postings when configured limits permit (uint64 otherwise), builds incrementally with rollback on tokenization exceptions, and uses optional NumPy FP64 scoring and deterministic top-k on dense queries. Standard-library fallback remains. Offline hash token cache is bounded; speed depends on vocabulary reuse.
+
+```sh
+git worktree add --detach ../nexus-previous 411d4add3bd1cfd8d9902f36d48a192efff8ed38
+python benchmarks/round2_ab.py --original ../nexus-baseline --previous ../nexus-previous --candidate .
+python benchmarks/bpcn_ab.py
+python -S -m unittest discover -s tests -p test_round2.py -v
+```
+
+Round 2 benchmark gates compare exact retrieval hashes, sparse fixture file size, peak RSS (coarse), BPCN state tolerances and budget-gate agreement. Timing is descriptive. See [ROUND2.md](ROUND2.md) for measurements and trade-offs.
