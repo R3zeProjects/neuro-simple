@@ -12,6 +12,8 @@ from .vector_store import EmbedderConfig, VectorDBConfig
 
 def chunk_text(text: str, max_chars: int = 600, overlap: int = 100) -> list[str]:
     """Split large texts/documents into overlapping chunks without breaking sentences when possible."""
+    if max_chars < 1 or not 0 <= overlap < max_chars:
+        raise ValueError("max_chars must be positive and 0 <= overlap < max_chars")
     text = text.strip()
     if len(text) <= max_chars:
         return [text] if text else []
@@ -28,6 +30,14 @@ def chunk_text(text: str, max_chars: int = 600, overlap: int = 100) -> list[str]
                 chunks.append(cur)
                 tail = cur[-overlap:] if overlap > 0 and len(cur) > overlap else ""
                 cur = f"{tail} {s}".strip() if tail else s
+                # Long sentences following a nonempty chunk must also be bounded.
+                if len(cur) > max_chars:
+                    step = max_chars - overlap
+                    for i in range(0, len(cur), step):
+                        part = cur[i : i + max_chars].strip()
+                        if part:
+                            chunks.append(part)
+                    cur = ""
             else:
                 # Single sentence longer than max_chars: hard slice with overlap
                 step = max(1, max_chars - overlap)
@@ -70,6 +80,7 @@ class NexusMemory:
         chunk_chars: int = 600,
         chunk_overlap: int = 100,
         max_context_chars: int = 2400,
+        literal_fact_reply: bool = False,
     ):
         preset = LOCAL_LLM_PRESETS.get(local_backend, LOCAL_LLM_PRESETS["lmstudio"])
         resolved_embed_url = embed_url or preset["embed_url"]
@@ -113,6 +124,7 @@ class NexusMemory:
         self.chunk_chars = chunk_chars
         self.chunk_overlap = chunk_overlap
         self.max_context_chars = max_context_chars
+        self.literal_fact_reply = literal_fact_reply
         self._seen_hashes: set[str] = set()
         if self.ctrl.vec_db is not None:
             for _, _, txt, _ in self.ctrl.vec_db._items:
@@ -183,7 +195,15 @@ class NexusMemory:
     ) -> dict:
         """Full Recursive Tree Map-Reduce over arbitrarily large text with optional parallel Map."""
         ctx = self.ask_context(giant_text)
-        chunk_budget = max(1500, max_prompt_chars - len(ctx.prompt_context) - 700)
+        chunk_budget = max_prompt_chars - len(ctx.prompt_context) - 700
+        if chunk_budget <= overlap or max_workers < 1:
+            raise ValueError("insufficient map-reduce prompt budget or invalid worker count")
+
+        def bounded_call(system: str, user: str) -> str:
+            if len(user) > max_prompt_chars:
+                raise ValueError("map-reduce input exceeds max_prompt_chars")
+            return llm_call(system, user)
+
         q_chunks = chunk_text(giant_text, max_chars=chunk_budget, overlap=overlap)
 
         # Map phase (sequential by default, or parallel via ThreadPoolExecutor when max_workers > 1)
@@ -192,12 +212,12 @@ class NexusMemory:
             from concurrent.futures import ThreadPoolExecutor
             def _run_map(item):
                 idx, ch = item
-                return f"[Part {idx}] " + llm_call(map_sys, f"{ctx.prompt_context}\n\n[CHUNK {idx}/{len(q_chunks)}]\n{ch}")
+                return f"[Part {idx}] " + bounded_call(map_sys, f"{ctx.prompt_context}\n\n[CHUNK {idx}/{len(q_chunks)}]\n{ch}")
             with ThreadPoolExecutor(max_workers=min(max_workers, len(q_chunks))) as pool:
                 partials = list(pool.map(_run_map, enumerate(q_chunks, 1)))
         else:
             partials = [
-                f"[Part {idx}] " + llm_call(map_sys, f"{ctx.prompt_context}\n\n[CHUNK {idx}/{len(q_chunks)}]\n{ch}")
+                f"[Part {idx}] " + bounded_call(map_sys, f"{ctx.prompt_context}\n\n[CHUNK {idx}/{len(q_chunks)}]\n{ch}")
                 for idx, ch in enumerate(q_chunks, 1)
             ]
 
@@ -211,13 +231,15 @@ class NexusMemory:
         )
         while sum(len(p) for p in current) + len(ctx.prompt_context) + 500 > max_prompt_chars and len(current) > 1:
             reduce_levels += 1
+            if reduce_levels > 64:
+                raise RuntimeError("map-reduce exceeded its reduction limit")
             next_level: list[str] = []
             group: list[str] = []
             group_len = 0
             for p in current:
                 if group and group_len + len(p) + len(ctx.prompt_context) + 500 > max_prompt_chars:
                     grp_text = "\n".join(group)
-                    next_level.append(llm_call(reduce_sys, f"{ctx.prompt_context}\n\n[PARTIALS TO MERGE]\n{grp_text}"))
+                    next_level.append(bounded_call(reduce_sys, f"{ctx.prompt_context}\n\n[PARTIALS TO MERGE]\n{grp_text}"))
                     group = [p]
                     group_len = len(p)
                 else:
@@ -225,11 +247,14 @@ class NexusMemory:
                     group_len += len(p) + 1
             if group:
                 grp_text = "\n".join(group)
-                next_level.append(llm_call(reduce_sys, f"{ctx.prompt_context}\n\n[PARTIALS TO MERGE]\n{grp_text}"))
+                next_level.append(bounded_call(reduce_sys, f"{ctx.prompt_context}\n\n[PARTIALS TO MERGE]\n{grp_text}"))
+            if (len(next_level) >= len(current)
+                    and sum(map(len, next_level)) >= sum(map(len, current))):
+                raise RuntimeError("map-reduce callback did not reduce the input")
             current = next_level
 
         final_body = "\n".join(current)
-        final_ans = llm_call(reduce_sys, f"{ctx.prompt_context}\n\n[FINAL MERGE]\n{final_body}")
+        final_ans = bounded_call(reduce_sys, f"{ctx.prompt_context}\n\n[FINAL MERGE]\n{final_body}")
         return {
             "strategy": "recursive_tree_map_reduce",
             "chunks": len(q_chunks),
@@ -272,12 +297,15 @@ class NexusMemory:
             tail_q = giant_query[-500:]
             q_terms = set(terms(tail_q))
             q_chunks = chunk_text(giant_query, max_chars=1500, overlap=150)
-            chunk_sets = [set(terms(ch)) for ch in q_chunks]
+            from collections import Counter
+            # Only query terms can contribute to document frequencies or scores.
+            chunk_sets = [q_terms & set(terms(ch)) for ch in q_chunks]
             n_ch = len(q_chunks)
-            idf = {t: math.log(1.0 + n_ch / (1.0 + sum(1 for cs in chunk_sets if t in cs))) for t in q_terms}
+            frequency = Counter(t for cs in chunk_sets for t in cs)
+            idf = {t: math.log(1.0 + n_ch / (1.0 + frequency[t])) for t in q_terms}
             scored = []
             for idx, (ch, cs) in enumerate(zip(q_chunks, chunk_sets)):
-                hit_terms = q_terms & cs
+                hit_terms = cs
                 if hit_terms:
                     score = sum(idf[t] for t in hit_terms)
                     scored.append((score, idx, ch))
@@ -419,6 +447,18 @@ class NexusMemory:
         )
         retrieve_ms = (time.perf_counter() - t0) * 1000.0
         ctx = dyn["context"]
+        # Opt-in: only the explicit exact-key grammar has a literal-value
+        # answer contract. Hybrid/newer evidence and custom prompts still use LLM.
+        if (self.literal_fact_reply and system_prompt is None
+                and len(question) <= 600 and ctx.mode == "exact_fact"
+                and ctx.retrieved_value is not None
+                and re.fullmatch(r"(?:lookup|read|найди|прочитай)\s+[^|\r\n]+\|[^|\r\n]+", question.strip(), re.I)):
+            from .language import canonical
+            proposal = canonical(question)
+            if proposal is not None and proposal.intent == "read" and proposal.route == "canonical":
+                return {"answer": ctx.retrieved_value, "mode": ctx.mode,
+                        "prompt_tokens": 0, "completion_tokens": 0,
+                        "retrieve_ms": round(retrieve_ms, 2), "wall_ms": 0.0}
         sys_p = system_prompt or (
             "Answer concisely using ONLY the [MEMORY] records below. "
             "If multiple turns appear, the HIGHER turn_N is ALWAYS the latest update. "
