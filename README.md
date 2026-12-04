@@ -206,3 +206,7 @@ with NexusEngine(
 Nexus includes the ACSOE C++23 CPU reference runtime under `native/acsoe`. It can process a supported dense Llama GGUF model with disk-backed K/V history and checkpoints. Build it with `ACSOEClient.build()`, then configure `NexusEngine(acsoe_model_path=..., acsoe_work_dir=...)` and call `ask(..., model="acsoe")`. Nexus retrieved context is prepended to the question; session statistics and checkpoint paths are returned with the answer. Calls resume from the preceding checkpoint in that client instance.
 
 ACSOE is experimental and supports a restricted set of GGUF metadata and tensor formats. It does not provide GPU inference. Attention reads the full cached history, so compute grows with context length. Provide token IDs from the model's tokenizer for tokenization profiles outside its limited built-in SentencePiece mode. This runtime is separate from the local HTTP and WeightOpt adapters. CI builds the C++ backend and runs its native tests alongside Nexus integration tests.
+
+## Resource verification and CI
+
+See [resource engineering and verification](docs/PERFORMANCE.md) for the opt-in performance policies, reproducible A/B commands, resource metrics, and limitations. Active tests are under `tests/`; repeatable resource benchmarks are under `benchmarks/`. The public package import paths and historical research directories remain unchanged.
