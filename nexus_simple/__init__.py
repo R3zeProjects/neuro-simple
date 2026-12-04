@@ -17,7 +17,7 @@ from .evidence import EvidenceIndex
 from .weight_compression import WeightOptClient, compress_weights, restore_weights, inspect_weights
 from .system import SVYAZ
 
-__version__ = "0.1.0"
+__version__ = "0.0.1-alpha"
 
 __all__ = [
     "NexusMemory",

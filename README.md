@@ -4,7 +4,7 @@
 
 - **Author:** `r3ze` (`r3ze.projects`)
 - **Contact:** `r3ze.projects@gmail.com`
-- **Version:** `0.1.0`
+- **Version:** `0.0.1-alpha`
 - **License:** MIT
 
 ---
@@ -112,6 +112,18 @@ mem.stats()                   # Turns, dedup skipped, FactStore & vector counts
 
 ---
 
+## 0.0.1-alpha: recorded integrated result
+
+This alpha combines Nexus retrieval, the RNC-compressed BPCN core, and a local Qwen3-8B-Q4_K_M GGUF backend through `NexusEngine`.
+
+- The 2-bit RNC BPCN core archive was **83,350 bytes**, a **28.94× smaller serialized artifact** than its dense FP32 tensor payload.
+- With the RNC core enabled, Nexus retrieved the stored reactor record and Qwen returned: **“The exact code of the test reactor is AURORA-731, and its status is GREEN.”**
+- This single end-to-end run used a 109-token prompt and generated 23 tokens. Retrieval took 3.83 ms and the model request took 1.77 s on an NVIDIA RTX 4060 Ti 16GB system.
+- The 28.94× figure is the RNC archive-to-tensor-payload ratio; it does not describe the Qwen model's GPU-resident weights.
+- The project was developed by one person over two weeks. This is an alpha result from one factual retrieval scenario, not a broad quality benchmark.
+
+See [ALPHA_RESULTS.md](ALPHA_RESULTS.md) for the recorded run and reproducibility details.
+
 ## Verified Benchmark Results (NVIDIA RTX 4060 Ti 16GB, Qwen3-8B-Q4_K_M)
 
 - **25-Question Long-Session A/B Test:** `25/25 (100%)` accuracy with **24.8× fewer prompt tokens** (`4,694` vs `116,473` tokens) and **3.31× faster** cold prefill (`534 ms` vs `1,770 ms`).
@@ -187,7 +199,7 @@ with NexusEngine(
     # Use model="local" for the configured local HTTP model.
 ```
 
-`NexusEngine.compress_core("core-rnc.zip")` builds the optional compressed BPCN checkpoint from the original included checkpoint. RNC is lossy and the core expands to normal PyTorch tensors while running. WeightOpt remains a separate supported model runtime because its fixed byte-Transformer architecture cannot encode BPCN weights. The test workflow runs four CPU checks on Python 3.11 and 3.12. Any failed check fails the GitHub Actions job.
+`NexusEngine.compress_core("core-rnc.zip")` builds the optional compressed BPCN checkpoint from the original included checkpoint. RNC is lossy and the core expands to normal PyTorch tensors while running. WeightOpt remains a separate supported model runtime because its fixed byte-Transformer architecture cannot encode BPCN weights. GitHub Actions runs the AI/API and library checks on Python 3.10–3.12, builds and tests the native runtime on Linux and Windows, and verifies the installable wheel. Any failed check fails the workflow.
 
 ## ACSOE 0.2.0 native GGUF runtime
 
