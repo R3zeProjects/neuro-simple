@@ -119,7 +119,7 @@ This alpha combines Nexus retrieval, the RNC-compressed BPCN core, and a local Q
 - The 2-bit RNC BPCN core archive was **83,350 bytes**, a **28.94× smaller serialized artifact** than its dense FP32 tensor payload.
 - With the RNC core enabled, Nexus retrieved the stored reactor record and Qwen returned: **“The exact code of the test reactor is AURORA-731, and its status is GREEN.”**
 - This single end-to-end run used a 109-token prompt and generated 23 tokens. Retrieval took 3.83 ms and the model request took 1.77 s on an NVIDIA RTX 4060 Ti 16GB system.
-- The 28.94× figure is the RNC archive-to-tensor-payload ratio; it does not describe the Qwen model's GPU-resident weights.
+- The 28.94× figure is only the RNC archive-to-tensor-payload ratio. The current loader restores dense FP32 tensors before BPCN execution, so this run does **not** demonstrate reduced runtime RAM or Qwen GPU memory.
 - The project was developed by one person over two weeks. This is an alpha result from one factual retrieval scenario, not a broad quality benchmark.
 
 See [ALPHA_RESULTS.md](ALPHA_RESULTS.md) for the recorded run and reproducibility details.

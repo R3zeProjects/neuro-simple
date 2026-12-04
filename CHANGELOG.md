@@ -9,6 +9,7 @@
 
 ### Project note
 - Developed by one person over two weeks. This is an alpha release; the recorded Qwen result is one end-to-end scenario, not a broad quality benchmark.
+- The 28.94× RNC result is an archive-size ratio only. The current BPCN loader expands weights to dense FP32 tensors for execution; compressed-in-RAM execution remains unimplemented.
 
 ## [0.1.0] - 2026-12-02
 

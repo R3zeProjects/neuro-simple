@@ -13,7 +13,7 @@
 - **Prompt/completion:** 109 / 23 tokens
 - **Measured retrieval/model request:** 3.83 ms / 1.77 s
 
-The 28.94× measurement compares the serialized RNC archive with the core's dense tensor payload. It is not a measurement of Qwen weight compression or Qwen GPU memory.
+The 28.94× measurement compares the serialized RNC archive with the core's dense tensor payload. The current loader expands the core back to dense FP32 tensors before BPCN execution, so this is not a runtime RAM saving. It is also not a measurement of Qwen weight compression or Qwen GPU memory.
 
 ## Reproduce the setup
 
