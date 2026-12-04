@@ -1,0 +1,190 @@
+# nexus_simple
+
+**`nexus_simple`** is a lightweight, **local-LLM-first** O(1)-VRAM dynamic memory, hybrid retrieval, and giant-context processing library built for local inference engines (`llama.cpp` / `llama-server`, LM Studio, Ollama, vLLM, Qwen, Ternary Bonsai).
+
+- **Author:** `r3ze` (`r3ze.projects`)
+- **Contact:** `r3ze.projects@gmail.com`
+- **Version:** `0.1.0`
+- **License:** MIT
+
+---
+
+## Key Features
+
+1. **Hybrid Memory Architecture (`FactStore` + `VectorMemoryIndex` + `EvidenceIndex`):**
+   - **Deterministic FactStore (SQLite WAL + CAS Revisions):** Stores exact `(entity, relation, value)` records with revision tracking and zero hallucinations.
+   - **Configurable Vector DB:** Supports `sqlite` (compact `float32` binary BLOBs — 3× smaller than JSON), `memory`, and `faiss`, accelerated with `numpy` cosine search and an LRU query embedding cache.
+   - **Reciprocal Rank Fusion (RRF) + Chronology:** Combines dense semantic search with BM25 lexical matching and chronological ordering (`turn_N`) so updates/rewrites never get shadowed by stale facts.
+2. **Pluggable Embedding Providers:**
+   - `openai_http`: Any OpenAI-compatible `/v1/embeddings` server (LM Studio, Ollama, vLLM, OpenAI).
+   - `sentence_transformers`: Local HuggingFace `SentenceTransformer` models.
+   - `callable`: Custom user-provided embedding function.
+   - `hash_offline`: Zero-dependency deterministic fallback embedder.
+3. **Dynamic Token & Fact Adaptation:**
+   - `ask_context_dynamic()` and `run_dynamic()` automatically scale `top_k`, `min_score`, and the memory token budget to fit the remaining context window of your LLM.
+4. **Giant & Multi-Million-Character Query Support:**
+   - Automatic sentence-aware chunking (`chunk_text`, `ingest_document`) and turn deduplication (`blake2b`).
+   - **Hierarchical IDF Pre-Filter (`mode="prefilter"`):** Filters multi-million-character inputs (tested on **2.52M chars / ~630K tokens**) in milliseconds on CPU before calling the LLM.
+   - **Recursive Tree Map-Reduce (`map_reduce_query`, `mode="map_reduce"`):** Multi-level global synthesis across arbitrarily large documents with optional parallel Map (`max_workers`).
+
+---
+
+## Installation
+
+Clone the repository and import directly from the root, or install in editable mode:
+
+```bash
+pip install -e .
+# Optional extras:
+pip install -e ".[fast]"   # numpy acceleration
+pip install -e ".[faiss]"  # faiss vector backend
+pip install -e ".[st]"     # sentence-transformers embedder
+```
+
+---
+
+## Quick Start (Local LLMs)
+
+### 1. Direct Local LLM Usage (`lmstudio`, `llama_server`, `ollama`, `vllm`)
+
+```python
+from nexus_simple import NexusMemory
+
+with NexusMemory(
+    save_dir="./my_memory",
+    namespace="session_1",
+    local_backend="lmstudio",   # or "llama_server", "ollama", "vllm"
+    llm_model="qwen3-8b",
+    llm_ctx_tokens=2048,        # keeps local VRAM minimal with small context windows
+    disable_thinking=True,      # prevents Qwen/Bonsai thinking-token bloat
+    embed_provider="local_http", # or "hash_offline" for zero-dependency mode
+    embed_model="text-embedding-nomic-embed-text-v1.5",
+) as mem:
+    mem.ingest_many([
+        "Sensor Zorb transmits at 73 MHz.",
+        "Sensor Zorb was retuned to 91 MHz.",
+        "The access code of Unit-C9 is Z8Q2.",
+    ])
+
+    # Built-in local LLM query (retrieves dynamic context + calls local server)
+    res = mem.ask("At what frequency does Sensor Zorb transmit?")
+    print(res["answer"], res["prompt_tokens"], res["retrieve_ms"])
+
+    # Stateful chat turn (retrieves context + answers + remembers turn)
+    turn = mem.chat("Remember that Backup Reactor B is offline.")
+```
+
+### 2. Custom Embedder Function
+
+```python
+from nexus_simple import SVYAZContextController, SVYAZControllerConfig, EmbedderConfig, VectorDBConfig
+
+cfg = SVYAZControllerConfig(
+    vector_db=VectorDBConfig(backend="sqlite", db_path="vectors.db"),
+    embedder=EmbedderConfig(provider="callable", custom_fn=my_embed_fn),
+)
+with SVYAZContextController(cfg) as ctrl:
+    ctrl.ingest_turn("Reactor Alpha switched to active.")
+    ctx = ctrl.build_context("What is the status of Reactor Alpha?")
+```
+
+### 3. Giant Queries & Recursive Tree Map-Reduce
+
+```python
+# Automatic routing: direct dynamic context, IDF pre-filter (>50K chars), or Tree Map-Reduce
+result = mem.process_giant_query(
+    giant_text,
+    llm_call=my_llm_fn,
+    max_prompt_chars=10000,
+    mode="auto",  # 'auto' | 'prefilter' | 'map_reduce'
+)
+print(result["strategy"], result["answer"])
+```
+
+### 4. Memory Management
+
+```python
+mem.list_facts()              # List stored exact facts in FactStore
+mem.forget_entity("Unit-C9")  # Remove an entity's facts
+mem.inspect_query("...")      # Inspect retrieval scores and mode
+mem.stats()                   # Turns, dedup skipped, FactStore & vector counts
+```
+
+---
+
+## Verified Benchmark Results (NVIDIA RTX 4060 Ti 16GB, Qwen3-8B-Q4_K_M)
+
+- **25-Question Long-Session A/B Test:** `25/25 (100%)` accuracy with **24.8× fewer prompt tokens** (`4,694` vs `116,473` tokens) and **3.31× faster** cold prefill (`534 ms` vs `1,770 ms`).
+- **25,993-Token Overflow Test (`-c 8192`):** Default `Qwen3-8B` failed with `HTTP 400 exceed_context_size_error`; `nexus_simple` achieved `8/8 (100%)` accuracy using `215.9` tokens/query (`14.1 ms` retrieval).
+- **2.52M-Character (~630K Token) Query:** Processed in `7.88 s` using `3,177` LLM tokens (`198.6×` compression) with `3/3 (100%)` target extraction.
+- **3 Dynamic Budget Runs (`N=7, 14, 21` at `2K/4K/8K` ctx):** `42/42 (100%)` accuracy.
+
+---
+
+## Repository Structure
+
+- `nexus_simple/` — Standalone Python package (`memory.py`, `controller.py`, `vector_store.py`, `store.py`, `session.py`, `evidence.py`, `language.py`, `patterns.py`, `neural.py`, `system.py`).
+- `core/svyaz_v04/` — Original SVYAZ v0.4 platform & C++/Python core.
+- `experiments/` — Layer placement lab, `SVYAZ-1M` CUDA experiment, and `Qwen3-8B` benchmarks.
+- `archive/` — 20 historical BPCN/SVYAZ development stages, manifests, and master prompts.
+- `PROJECT_KNOWLEDGE_BASE/` — Comprehensive project audit, registries, dependency maps, and passports.
+
+## RNC and WeightOpt integration
+
+Install the provided RNC distribution separately with Python 3.11 or newer:
+
+```bash
+pip install -e /path/to/rnc-project
+```
+
+```python
+from nexus_simple import compress_weights, restore_weights, inspect_weights, WeightOptClient, NexusMemory
+
+metrics = compress_weights("matrices.npz", "model.rnc", bpw=5.12, mode="auto")
+print(metrics, inspect_weights("model.rnc"))
+restore_weights("model.rnc", "restored.npz")
+
+client = WeightOptClient("model.woa", mode="packed", max_new_bytes=64)
+with NexusMemory(save_dir="./memory", embed_provider="hash_offline") as mem:
+    mem.ingest("Unit A is active.")
+    print(mem.ask_weightopt("Unit A?", client))
+```
+
+RNC takes finite nonempty 2D matrices in NPZ and compresses them lossily. Options `families`, `covariance`, `seed`, `rows`, and `refine` are forwarded to the RNC planner. Output files must not exist. The original RNC and WeightOpt APIs remain available through their installed modules. WeightOpt supports its own byte-model archives and runs on CPU. Its model accepts at most 64 input bytes, so `ask_weightopt` limits the retrieved context and reports `context_truncated`. Questions must fit in 62 UTF-8 bytes. Generation uses greedy byte selection with a sliding 64-byte window. Model quality depends on the archive.
+
+### Compressed BPCN core
+
+With the RNC distribution installed, compress the effective loaded core (including its operator checkpoint) and use it in NexusMemory:
+
+```python
+from nexus_simple.bpcn.compressed import compress_core
+from nexus_simple import NexusMemory
+
+compress_core("core-rnc.zip", seed=11, bits=8)
+with NexusMemory(save_dir="./memory", embed_provider="hash_offline",
+                 bpcn_compressed_path="core-rnc.zip") as mem:
+    mem.ingest("Unit A is active.")
+    print(mem.ask_context_dynamic("Unit A?"))
+```
+
+The archive contains lossy RNC-quantized FP32 matrices and all remaining state tensors, so loading it does not require the original core checkpoints. It is expanded to ordinary PyTorch tensors in RAM. RNC must be installed for encoding and loading. WeightOpt supports a different model architecture and cannot encode this BPCN core.
+
+## Unified Nexus engine
+
+`NexusEngine` is the single entry point for Nexus memory and local generation. It can select the regular OpenAI-compatible local server or the included WeightOpt runtime, while the existing memory controller can use BPCN and an RNC-compressed BPCN core. The RNC v0.5 and WeightOpt 1.4 CPU modules are included under `nexus_simple/vendor`, so installing this repository does not require the separate research folders. Install the optional CPU dependencies with `pip install -e ".[research]"`.
+
+```python
+from nexus_simple import NexusEngine
+
+with NexusEngine(
+    save_dir="./memory",
+    embed_provider="hash_offline",
+    bpcn_compressed_path="./core-rnc.zip",
+    weightopt_archive="./model.woa",
+) as nexus:
+    nexus.memory.ingest("Unit A is active.")
+    print(nexus.ask("Unit A status?", model="weightopt"))
+    # Use model="local" for the configured local HTTP model.
+```
+
+`NexusEngine.compress_core("core-rnc.zip")` builds the optional compressed BPCN checkpoint from the original included checkpoint. RNC is lossy and the core expands to normal PyTorch tensors while running. WeightOpt remains a separate supported model runtime because its fixed byte-Transformer architecture cannot encode BPCN weights. The test workflow runs four CPU checks on Python 3.11 and 3.12. Any failed check fails the GitHub Actions job.

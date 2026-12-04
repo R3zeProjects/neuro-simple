@@ -1,0 +1,37 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv*/
+*.db-wal
+*.db-shm
+.nexus_memory*/
+
+# Local build outputs and IDE state
+.vs/
+.idea/
+.vscode/
+.cache/
+CMakeFiles/
+CMakeCache.txt
+cmake-build-*/
+*.o
+*.obj
+*.a
+*.lib
+*.dll
+*.so
+*.dylib
+*.exe
+
+# Large model checkpoints and generated weights
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.gguf
+*.onnx
+*.bin
+!nexus_simple/bpcn/weights/svyaz_11_rnc.zip

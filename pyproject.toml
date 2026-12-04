@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nexus_simple"
+version = "0.1.0"
+description = "Local-LLM-first O(1)-VRAM dynamic memory, Vector+BM25 RRF retrieval, and Recursive Tree Map-Reduce library"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [
+    { name = "r3ze", email = "r3ze.projects@gmail.com" }
+]
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+fast = ["numpy>=1.24"]
+faiss = ["faiss-cpu"]
+st = ["sentence-transformers"]
+research = ["numpy>=1.26", "scipy>=1.11", "torch>=2.2"]
+
+[project.urls]
+Homepage = "https://github.com/r3ze-projects/nexus_simple"
+Author = "https://github.com/r3ze-projects"
+
+[tool.setuptools.packages.find]
+include = ["nexus_simple*"]
+
+[tool.setuptools.package-data]
+"nexus_simple.bpcn" = ["weights/*.zip"]
