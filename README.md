@@ -188,3 +188,9 @@ with NexusEngine(
 ```
 
 `NexusEngine.compress_core("core-rnc.zip")` builds the optional compressed BPCN checkpoint from the original included checkpoint. RNC is lossy and the core expands to normal PyTorch tensors while running. WeightOpt remains a separate supported model runtime because its fixed byte-Transformer architecture cannot encode BPCN weights. The test workflow runs four CPU checks on Python 3.11 and 3.12. Any failed check fails the GitHub Actions job.
+
+## ACSOE 0.2.0 native GGUF runtime
+
+Nexus includes the ACSOE C++23 CPU reference runtime under `native/acsoe`. It can process a supported dense Llama GGUF model with disk-backed K/V history and checkpoints. Build it with `ACSOEClient.build()`, then configure `NexusEngine(acsoe_model_path=..., acsoe_work_dir=...)` and call `ask(..., model="acsoe")`. Nexus retrieved context is prepended to the question; session statistics and checkpoint paths are returned with the answer. Calls resume from the preceding checkpoint in that client instance.
+
+ACSOE is experimental and supports a restricted set of GGUF metadata and tensor formats. It does not provide GPU inference. Attention reads the full cached history, so compute grows with context length. Provide token IDs from the model's tokenizer for tokenization profiles outside its limited built-in SentencePiece mode. This runtime is separate from the local HTTP and WeightOpt adapters. CI builds the C++ backend and runs its native tests alongside Nexus integration tests.

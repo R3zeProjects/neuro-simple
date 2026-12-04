@@ -5,33 +5,52 @@ from pathlib import Path
 
 from .memory import NexusMemory
 from .weight_compression import WeightOptClient
+from .acsoe import ACSOEClient
 
 
 class NexusEngine:
     """Coordinate persistent Nexus memory with local HTTP or WeightOpt generation."""
 
-    def __init__(self, *, weightopt_archive=None, weightopt_mode="packed", **memory_options):
+    def __init__(self, *, weightopt_archive=None, weightopt_mode="packed",
+                 acsoe_model_path=None, acsoe_work_dir=None, acsoe_executable=None,
+                 **memory_options):
+        if (acsoe_model_path is None) != (acsoe_work_dir is None):
+            raise ValueError("acsoe_model_path and acsoe_work_dir must be provided together")
         self.memory = NexusMemory(**memory_options)
+        self.acsoe = (
+            ACSOEClient(acsoe_model_path, work_dir=acsoe_work_dir, executable=acsoe_executable)
+            if acsoe_model_path is not None and acsoe_work_dir is not None else None
+        )
         self.weightopt = (
             WeightOptClient(weightopt_archive, mode=weightopt_mode)
             if weightopt_archive is not None else None
         )
 
-    def ask(self, question, *, model="local", max_new_bytes=None):
+    def ask(self, question, *, model="local", max_new_bytes=None, max_new_tokens=64):
         if model == "weightopt":
             if self.weightopt is None:
                 raise RuntimeError("configure weightopt_archive to use the WeightOpt runtime")
             return self.memory.ask_weightopt(
                 question, self.weightopt, max_new_bytes=max_new_bytes
             )
+        if model == "acsoe":
+            if self.acsoe is None:
+                raise RuntimeError("configure acsoe_model_path and acsoe_work_dir to use ACSOE")
+            retrieved = self.memory.ask_context_dynamic(question)["context"]
+            prompt = f"[NEXUS MEMORY]\n{retrieved.prompt_context}\n\n[QUESTION]\n{question}"
+            result = self.acsoe.generate(prompt, max_new_tokens=max_new_tokens)
+            return {"answer": result["text"], "runtime": "acsoe",
+                    "memory_mode": retrieved.mode, **result}
         if model == "local":
             return self.memory.ask(question)
-        raise ValueError("model must be 'local' or 'weightopt'")
+        raise ValueError("model must be 'local', 'weightopt' or 'acsoe'")
 
-    def chat(self, message, *, model="local", max_new_bytes=None, **options):
+    def chat(self, message, *, model="local", max_new_bytes=None,
+             max_new_tokens=64, **options):
         if model == "local":
             return self.memory.chat(message, **options)
-        result = self.ask(message, model=model, max_new_bytes=max_new_bytes)
+        result = self.ask(message, model=model, max_new_bytes=max_new_bytes,
+                          max_new_tokens=max_new_tokens)
         self.memory.ingest(message)
         if result.get("answer") and result["answer"] != "UNKNOWN":
             self.memory.ingest(result["answer"])

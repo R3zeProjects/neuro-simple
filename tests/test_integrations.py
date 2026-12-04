@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from nexus_simple import NexusMemory
+from nexus_simple import ACSOEClient, NexusMemory
 from nexus_simple.bpcn.bridge import BPCNEngine
 from nexus_simple.bpcn.compressed import load_state
 from nexus_simple.weight_compression import WeightOptClient, compress_weights, restore_weights
@@ -38,6 +38,31 @@ class IntegrationTests(unittest.TestCase):
         client.runtime = FakeRuntime()
         client.max_new_bytes = 2
         self.assertEqual(client.generate("prompt"), "AA")
+
+    def test_acsoe_adapter_restores_checkpoint(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            model = folder / "fake.gguf"
+            model.write_bytes(b"mock model")
+            executable = folder / "acsoe-mock.py"
+            executable.write_text(
+                "import sys\n"
+                "from pathlib import Path\n"
+                "args = sys.argv[1:]\n"
+                "work = Path(args[args.index('--work') + 1]); work.mkdir()\n"
+                "checkpoint = Path(args[args.index('--checkpoint') + 1]); checkpoint.mkdir()\n"
+                "assert '--restore' not in args or Path(args[args.index('--restore') + 1]).is_dir()\n"
+                "print('generated_pieces=ok')\n"
+                "print('tokens=3 layers=2 vocab=10 trained_context=32 kv_bytes=64 kv_read_bytes=0 kv_write_bytes=64 cache_hits=0 cache_misses=2 peak_page_bytes=32')\n",
+                encoding="utf-8",
+            )
+            client = ACSOEClient(model, work_dir=folder / "sessions", executable=executable)
+            first = client.generate("hello", max_new_tokens=2)
+            second = client.generate("again", max_new_tokens=2)
+            self.assertEqual(first["text"], "ok")
+            self.assertEqual(second["stats"]["tokens"], 3)
+            self.assertTrue(Path(first["checkpoint"]).is_dir())
+            self.assertTrue(Path(second["checkpoint"]).is_dir())
 
     def test_compressed_core_matches_budget_gate(self):
         archive = Path(__file__).parents[1] / "nexus_simple" / "bpcn" / "weights" / "svyaz_11_rnc.zip"

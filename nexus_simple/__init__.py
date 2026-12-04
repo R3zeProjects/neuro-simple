@@ -1,6 +1,7 @@
 """nexus_simple: Local-LLM-first O(1)-VRAM dynamic memory, hybrid retrieval & Map-Reduce library."""
 from .memory import NexusMemory, chunk_text
 from .engine import NexusEngine
+from .acsoe import ACSOEClient
 from .controller import ControllerContext, SVYAZContextController, SVYAZControllerConfig
 from .local_llm import LOCAL_LLM_PRESETS, LocalLLMClient, LocalLLMConfig, LocalLLMReply
 from .vector_store import (
@@ -21,6 +22,7 @@ __version__ = "0.1.0"
 __all__ = [
     "NexusMemory",
     "NexusEngine",
+    "ACSOEClient",
     "WeightOptClient",
     "compress_weights",
     "restore_weights",
