@@ -21,6 +21,7 @@ class SVYAZControllerConfig:
     vector_db: VectorDBConfig = field(default_factory=VectorDBConfig)
     embedder: EmbedderConfig = field(default_factory=EmbedderConfig)
     bpcn_compressed_path: str | None = None
+    bpcn_compact_recurrence: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +44,8 @@ class SVYAZContextController:
     ):
         if config is None:
             config = SVYAZControllerConfig(fact_db_path=db_path, namespace=namespace)
+        if config.bpcn_compact_recurrence and not config.use_bpcn:
+            raise ValueError("compact BPCN requires use_bpcn=True")
         self.config = config
         self.svyaz = SVYAZ(path=config.fact_db_path, namespace=config.namespace, router=False)
         self.vec_db = VectorMemoryIndex(config.vector_db, config.embedder) if config.use_vector_db else None
@@ -50,9 +53,9 @@ class SVYAZContextController:
         if config.use_bpcn:
             try:
                 from .bpcn.bridge import BPCNEngine
-                self.bpcn = BPCNEngine(seed=config.bpcn_seed, compressed_path=config.bpcn_compressed_path)
+                self.bpcn = BPCNEngine(seed=config.bpcn_seed, compressed_path=config.bpcn_compressed_path, compact_recurrence=config.bpcn_compact_recurrence)
             except Exception:
-                if config.bpcn_compressed_path is not None:
+                if config.bpcn_compressed_path is not None or config.bpcn_compact_recurrence:
                     raise
                 self.bpcn = None
         self.fact_turns: dict[tuple[str, str], int] = {}

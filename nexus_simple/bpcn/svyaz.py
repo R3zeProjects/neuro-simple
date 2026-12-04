@@ -34,6 +34,38 @@ class MergeState(NamedTuple):
     def detach(self):return MergeState(*(t.detach() for t in self))
 
 class MergeCore(FullISB):
+    @torch.no_grad()
+    def enable_compact_inference(self):
+        """Convert loaded CPU recurrence to an inference-only CSR snapshot.
+
+        Topology training masks and dense recurrence are not needed by execute.
+        This is deliberately irreversible on the instance; reload the original
+        checkpoint for training or dense checkpoint export.
+        """
+        if hasattr(self, '_packed_w'):
+            return self
+        if self.training or self.w.device.type != 'cpu' or self.w.dtype != torch.float32:
+            raise ValueError('compact BPCN requires an eval CPU FP32 core')
+        effective=self.w*self.mask
+        if not bool(torch.isfinite(effective).all()):
+            raise ValueError('nonfinite recurrent weights')
+        csr=effective.to_sparse_csr()
+        packed=torch.sparse_csr_tensor(csr.crow_indices().to(torch.int32),
+                                       csr.col_indices().to(torch.int32),csr.values(),
+                                       size=csr.shape,device=effective.device)
+        self.register_buffer('_packed_w',packed,persistent=False)
+        for name in ('w','mask','local','far','protected'):
+            delattr(self,name)
+        self.requires_grad_(False)
+        return self
+    def train(self,mode=True):
+        if mode and hasattr(self,'_packed_w'):
+            raise RuntimeError('compact BPCN is inference-only; reload dense checkpoint')
+        return super().train(mode)
+    def state_dict(self,*args,**kwargs):
+        if hasattr(self,'_packed_w'):
+            raise RuntimeError('compact BPCN is not a training checkpoint; reload dense core')
+        return super().state_dict(*args,**kwargs)
     def initial_state(self,x):
         h=x.new_zeros(x.shape[0],self.n);a=x.new_zeros(x.shape[0],self.dk,self.dv)
         return MergeState(h,torch.zeros_like(h),a,torch.zeros_like(a),torch.zeros((),device=x.device,dtype=torch.bool))
@@ -56,7 +88,13 @@ class MergeCore(FullISB):
             h,p,*ss,a=checkpoint(f,xx,*s,use_reentrant=False);s=MergeState(*ss);hs.append(h);ps.append(p);aux=aux+a
         return torch.cat(hs,1),torch.cat(ps,1),s,aux
     def execute(self,x,state=None):
-        flags=self.train_flags;state=self.initial_state(x) if state is None else state;h,m,mem,longmem,started=state;b,t,_=x.shape;w=self.w*self.mask
+        flags=self.train_flags;state=self.initial_state(x) if state is None else state;h,m,mem,longmem,started=state;b,t,_=x.shape
+        packed=getattr(self,'_packed_w',None)
+        if packed is not None:
+            if torch.is_grad_enabled() or self.training or x.device.type!='cpu' or x.dtype!=torch.float32:
+                raise RuntimeError('compact BPCN requires CPU FP32 eval without gradients')
+            w=packed
+        else:w=self.w*self.mask
         if 'P' in flags:
             mods=[self.input,self.write,self.role,self.key,self.value,self.mem_gate];pw=torch.cat([self.input.weight*self.input_route]+[m.weight for m in mods[1:]]);pb=torch.cat([m.bias for m in mods]);u,gw,gr,key,val,gate=F.linear(x,pw,pb).split([m.out_features for m in mods],-1);key=F.normalize(key,dim=-1,eps=1e-6);val=val.tanh()
         else:u=F.linear(x,self.input.weight*self.input_route,self.input.bias);gw=self.write(x);gr=self.role(x);key=F.normalize(self.key(x),dim=-1,eps=1e-6);val=self.value(x).tanh();gate=self.mem_gate(x)
@@ -68,7 +106,8 @@ class MergeCore(FullISB):
             else:prepared.append((cell.inp(c),cell.selector(c).softmax(-1),F.linear(c,cell.gate.weight[:,:c.shape[-1]],cell.gate.bias),cell.gate.weight[:,c.shape[-1]:]))
         rates_h,rates_m=self.rates();ev=[x[:,:,11:12],torch.maximum(x[:,:,21:22],x[:,:,22:23])];idle=[(~v.bool().any(0).squeeze(-1)).tolist() for v in ev];hs=[]
         for j in range(t):
-            drive=u[:,j]+F.linear(h,w)+.5*m;k=key[:,j];g=torch.sigmoid(gate[:,j]+self.bg_gate(h[:,b0:b1]))
+            recurrent=torch.sparse.mm(w,h.T).T if packed is not None else F.linear(h,w)
+            drive=u[:,j]+recurrent+.5*m;k=key[:,j];g=torch.sigmoid(gate[:,j]+self.bg_gate(h[:,b0:b1]))
             fast=torch.bmm(k[:,None,:],mem).squeeze(1);slow=torch.bmm(k[:,None,:],longmem).squeeze(1)
             marker=x[:,j,8:9].clamp(0,1);gl=g*marker
             mem=self.fast_decay*mem+g[:,:,None]*k[:,:,None]*(val[:,j]-fast)[:,None,:]

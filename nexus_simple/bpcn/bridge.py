@@ -15,12 +15,14 @@ class BPCNEngine:
     write gate (channel 8) so read-only queries never corrupt long-term associative state.
     """
 
-    def __init__(self, seed: int = 11, *, compressed_path=None):
+    def __init__(self, seed: int = 11, *, compressed_path=None, compact_recurrence: bool = False):
         import torch
 
         self._torch = torch
         self.seed = seed
         self.core = load_continuous(seed=seed, native=False, compressed_path=compressed_path)
+        if compact_recurrence:
+            self.core.enable_compact_inference()
         self.state = None
         self.steps = 0
         self.writes = 0
