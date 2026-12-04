@@ -63,11 +63,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Configure CMake
-        run: cmake -S nexus_simple/native/acsoe -B build/acsoe -DCMAKE_BUILD_TYPE=Release
-
       - name: Install native reference test dependency
         run: python -m pip install "numpy>=1.26"
+
+      - name: Configure CMake
+        run: cmake -S nexus_simple/native/acsoe -B build/acsoe -DCMAKE_BUILD_TYPE=Release
 
       - name: Build native runtime and test binaries
         run: cmake --build build/acsoe --config Release --parallel 2
