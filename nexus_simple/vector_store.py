@@ -127,6 +127,17 @@ def create_embedder(cfg: EmbedderConfig) -> BaseEmbedder:
     raise ValueError(f"Unknown embedder provider: {cfg.provider}")
 
 
+def _top_indices(scores, k):
+    n = len(scores)
+    if n >= 1024 and 0 < k <= n // 4 and not _np.isnan(scores).any():
+        candidate = _np.argpartition(scores, -k)[-k:]
+        vals = scores[candidate]
+        # Preserve the original unstable argsort tie ordering, including ties at the cutoff.
+        if len(_np.unique(vals)) == k and _np.count_nonzero(scores == vals.min()) == 1:
+            return candidate[_np.argsort(vals)[::-1]]
+    return _np.argsort(scores)[::-1][:k]
+
+
 class VectorMemoryIndex:
     """Unified vector index supporting 'sqlite', 'memory', and optional 'faiss' backends."""
 
@@ -147,7 +158,7 @@ class VectorMemoryIndex:
             )
         self.embed_cfg = embed_cfg
         self.embedder = create_embedder(embed_cfg)
-        self._items: list[tuple[int, str, str, list[float]]] = []
+        self._items: list[tuple[int, str, str, list[float] | array]] = []
         self._mat = None  # lazy numpy matrix for fast vectorized cosine search
         self._qcache: OrderedDict[str, list[float]] = OrderedDict()
         self._qcache_max = 256
@@ -169,14 +180,14 @@ class VectorMemoryIndex:
             raise ValueError(f"Unsupported vector DB backend: {self.db_cfg.backend}")
 
     def _load_sqlite(self):
-        rows = self.conn.execute("SELECT turn_id, source, text, vec FROM vec_turns ORDER BY turn_id").fetchall()
+        rows = self.conn.execute("SELECT turn_id, source, text, vec FROM vec_turns ORDER BY turn_id")
         for tid, src, txt, blob in rows:
             if blob[:1] == b"[":
                 v = json.loads(blob.decode("utf-8"))
             else:
                 arr = array("f")
                 arr.frombytes(blob)
-                v = arr.tolist()
+                v = arr
             self._items.append((tid, src, txt, v))
         self._mat = None
 
@@ -195,15 +206,22 @@ class VectorMemoryIndex:
     def add_many(self, items: list[tuple[int, str, str]], batch_size: int = 32):
         if not items:
             return
-        vecs: list[list[float]] = []
+        vecs: list[list[float] | array] = []
         for i in range(0, len(items), batch_size):
             batch_texts = [t[:2000] for _, _, t in items[i : i + batch_size]]
-            vecs.extend(self.embedder.embed(batch_texts))
+            batch = self.embedder.embed(batch_texts)
+            if self.db_cfg.backend == "faiss":
+                vecs.extend(batch)
+            else:
+                # NumPy scores in FP32; the Python fallback uses binary64.
+                kind = "f" if _np is not None else "d"
+                vecs.extend(array(kind, v) for v in batch)
         rows = []
         for (tid, src, txt), v in zip(items, vecs):
             self._items.append((tid, src, txt, v))
-            blob = array("f", v).tobytes()
-            rows.append((tid, src, txt, blob))
+            if self.conn is not None:
+                blob = v.tobytes() if isinstance(v, array) and v.typecode == "f" else array("f", v).tobytes()
+                rows.append((tid, src, txt, blob))
         self._mat = None
         if self.conn is not None:
             self.conn.executemany("INSERT OR REPLACE INTO vec_turns VALUES (?,?,?,?)", rows)
@@ -229,8 +247,10 @@ class VectorMemoryIndex:
         if _np is not None:
             if self._mat is None:
                 self._mat = _np.array([x[3] for x in self._items], dtype=_np.float32)
+                # Keep one matrix, rather than duplicate packed rows and matrix.
+                self._items = [(tid, src, txt, row) for (tid, src, txt, _), row in zip(self._items, self._mat)]
             scores = self._mat @ _np.array(qv, dtype=_np.float32)
-            top_idx = _np.argsort(scores)[::-1][:k]
+            top_idx = _top_indices(scores, k)
             return [VectorHit(self._items[i][0], self._items[i][1], self._items[i][2], float(scores[i])) for i in top_idx]
         scored = [VectorHit(tid, src, txt, sum(a * b for a, b in zip(qv, v))) for tid, src, txt, v in self._items]
         scored.sort(key=lambda h: h.score, reverse=True)
