@@ -81,6 +81,7 @@ class NexusMemory:
         chunk_overlap: int = 100,
         max_context_chars: int = 2400,
         literal_fact_reply: bool = False,
+        vector_sqlite_compression: bool = False,
     ):
         preset = LOCAL_LLM_PRESETS.get(local_backend, LOCAL_LLM_PRESETS["lmstudio"])
         resolved_embed_url = embed_url or preset["embed_url"]
@@ -111,7 +112,7 @@ class NexusMemory:
             use_bpcn=use_bpcn,
             bpcn_seed=bpcn_seed,
             bpcn_compressed_path=str(bpcn_compressed_path) if bpcn_compressed_path is not None else None,
-            vector_db=VectorDBConfig(backend=vector_backend, db_path=vector_db_path, top_k=top_k, min_score=min_score),
+            vector_db=VectorDBConfig(backend=vector_backend, db_path=vector_db_path, top_k=top_k, min_score=min_score, sqlite_compression=vector_sqlite_compression),
             embedder=EmbedderConfig(provider=embed_provider, model_name=embed_model, endpoint_url=resolved_embed_url),
         )
         self.ctrl = SVYAZContextController(cfg)

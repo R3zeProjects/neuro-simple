@@ -7,8 +7,11 @@ import json
 import math
 import re
 import sqlite3
+import struct
+import zlib
 import urllib.request
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Callable, Protocol
 
 try:
@@ -41,6 +44,7 @@ class VectorDBConfig:
     db_path: str = ":memory:"
     top_k: int = 5
     min_score: float = 0.35
+    sqlite_compression: bool = False  # opt-in, lossless versioned BLOBs
 
 
 class BaseEmbedder(Protocol):
@@ -85,6 +89,12 @@ class SentenceTransformersEmbedder:
         return [v.tolist() for v in vecs]
 
 
+@lru_cache(maxsize=8192)
+def _token_hashes(tok: str) -> tuple[int, ...]:
+    feats = [f"w:{tok}"] + [f"g:{tok[i:i+3]}" for i in range(max(1, len(tok) - 2))]
+    return tuple(int.from_bytes(hashlib.blake2s(f.encode("utf-8"), digest_size=4).digest(), "little") for f in feats)
+
+
 class HashOfflineEmbedder:
     """Zero-dependency deterministic char/word n-gram hash embedder fallback."""
 
@@ -97,9 +107,9 @@ class HashOfflineEmbedder:
             v = [0.0] * self.dim
             tokens = re.findall(r"[^\W_]+", t.casefold(), re.UNICODE)
             for tok in tokens:
-                feats = [f"w:{tok}"] + [f"g:{tok[i:i+3]}" for i in range(max(1, len(tok) - 2))]
-                for f in feats:
-                    h = int.from_bytes(hashlib.blake2s(f.encode("utf-8"), digest_size=4).digest(), "little")
+                # Do not retain very long user-controlled tokens in the shared cache.
+                hashes = _token_hashes(tok) if len(tok) <= 64 else _token_hashes.__wrapped__(tok)
+                for h in hashes:
                     v[h % self.dim] += 1.0
             out.append(_normalize_vec(v))
         return out
@@ -136,6 +146,45 @@ def _top_indices(scores, k):
         if len(_np.unique(vals)) == k and _np.count_nonzero(scores == vals.min()) == 1:
             return candidate[_np.argsort(vals)[::-1]]
     return _np.argsort(scores)[::-1][:k]
+
+
+_BLOB_MAGIC = b"NSZ1"
+_MAX_PACKED_RAW = 64 * 1024 * 1024
+
+
+def _encode_sqlite_blob(raw: bytes, compress: bool) -> bytes:
+    if not compress or not raw or len(raw) > _MAX_PACKED_RAW:
+        return raw
+    packed = _BLOB_MAGIC + struct.pack("<I", len(raw)) + zlib.compress(raw, 1)
+    # All raw float32 BLOBs are divisible by four; new BLOBs never are.
+    # Old readers fail explicitly rather than treating compressed bytes as floats.
+    packed += b"\0" * ((1 - len(packed)) % 4)
+    return packed if len(packed) < len(raw) else raw
+
+
+def _decode_sqlite_blob(blob: bytes):
+    if len(blob) % 4 == 1 and blob.startswith(_BLOB_MAGIC):
+        if len(blob) < 9:
+            raise ValueError("invalid compressed vector header")
+        size = struct.unpack_from("<I", blob, 4)[0]
+        if not 0 < size <= _MAX_PACKED_RAW or size % 4:
+            raise ValueError("invalid compressed vector size")
+        reader = zlib.decompressobj()
+        raw = reader.decompress(blob[8:], size + 1)
+        if len(raw) != size or not reader.eof or reader.unconsumed_tail or len(reader.unused_data) > 3 or any(reader.unused_data):
+            raise ValueError("invalid compressed vector payload")
+        blob = raw
+    elif blob[:1] == b"[":
+        # Legacy JSON vs arbitrary binary first byte. Invalid JSON is raw FP32.
+        try:
+            value = json.loads(blob.decode("utf-8"))
+            if isinstance(value, list) and all(isinstance(x, (int, float)) for x in value):
+                return value
+        except (UnicodeDecodeError, ValueError):
+            pass
+    result = array("f")
+    result.frombytes(blob)
+    return result
 
 
 class VectorMemoryIndex:
@@ -182,12 +231,7 @@ class VectorMemoryIndex:
     def _load_sqlite(self):
         rows = self.conn.execute("SELECT turn_id, source, text, vec FROM vec_turns ORDER BY turn_id")
         for tid, src, txt, blob in rows:
-            if blob[:1] == b"[":
-                v = json.loads(blob.decode("utf-8"))
-            else:
-                arr = array("f")
-                arr.frombytes(blob)
-                v = arr
+            v = _decode_sqlite_blob(blob)
             self._items.append((tid, src, txt, v))
         self._mat = None
 
@@ -221,7 +265,7 @@ class VectorMemoryIndex:
             self._items.append((tid, src, txt, v))
             if self.conn is not None:
                 blob = v.tobytes() if isinstance(v, array) and v.typecode == "f" else array("f", v).tobytes()
-                rows.append((tid, src, txt, blob))
+                rows.append((tid, src, txt, _encode_sqlite_blob(blob, self.db_cfg.sqlite_compression)))
         self._mat = None
         if self.conn is not None:
             self.conn.executemany("INSERT OR REPLACE INTO vec_turns VALUES (?,?,?,?)", rows)
