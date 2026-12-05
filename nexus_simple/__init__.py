@@ -1,25 +1,38 @@
 """nexus_simple: Local-LLM-first O(1)-VRAM dynamic memory, hybrid retrieval & Map-Reduce library."""
 from .memory import NexusMemory, chunk_text
 from .engine import NexusEngine
-from .acsoe import ACSOEClient
-from .controller import ControllerContext, SVYAZContextController, SVYAZControllerConfig
-from .local_llm import LOCAL_LLM_PRESETS, LocalLLMClient, LocalLLMConfig, LocalLLMReply
-from .vector_store import (
+from .runtimes.acsoe import ACSOEClient
+from .memory_core.controller import ControllerContext, SVYAZContextController, SVYAZControllerConfig
+from .runtimes.local_llm import LOCAL_LLM_PRESETS, LocalLLMClient, LocalLLMConfig, LocalLLMReply
+from .retrieval.vector_store import (
     EmbedderConfig,
     VectorDBConfig,
     VectorHit,
     VectorMemoryIndex,
     create_embedder,
 )
-from .store import FactStore, Fact, CapacityError, ConflictError
-from .session import Session, Result
-from .evidence import EvidenceIndex
-from .weight_compression import WeightOptClient, compress_weights, restore_weights, inspect_weights
-from .system import SVYAZ
+from .memory_core.store import FactStore, Fact, CapacityError, ConflictError
+from .memory_core.session import Session, Result
+from .retrieval.evidence import EvidenceIndex
+from .runtimes.weight_compression import WeightOptClient, compress_weights, restore_weights, inspect_weights
+from .memory_core.system import SVYAZ
+
+from .components import ComponentFactories
+from .config import (NexusConfig, StorageSettings, RetrievalSettings, ContextSettings,
+                     LLMSettings, BPCNSettings, WeightOptSettings, ACSOESettings)
+from .distributed.config import DistributedConfig, NetworkSettings, NodeConfig
+from .contracts import (FactBackend, EvidenceBackend, EmbeddingBackend, VectorBackend,
+                        BudgetBackend, TextClient, GenerationBackend, ExpertPredictor,
+                        VectorRecord, RetrievalBudget, Chunker, FusionPolicy, ContextBudgetPolicy, LongQueryBackend)
 
 __version__ = "0.0.1-alpha"
 
 __all__ = [
+    "ComponentFactories", "NexusConfig", "StorageSettings", "RetrievalSettings",
+    "ContextSettings", "LLMSettings", "BPCNSettings", "WeightOptSettings", "ACSOESettings",
+    "DistributedConfig", "NetworkSettings", "NodeConfig", "FactBackend", "EvidenceBackend",
+    "EmbeddingBackend", "VectorBackend", "BudgetBackend", "TextClient", "GenerationBackend",
+    "ExpertPredictor", "VectorRecord", "RetrievalBudget", "Chunker", "FusionPolicy", "ContextBudgetPolicy", "LongQueryBackend",
     "NexusMemory",
     "NexusEngine",
     "ACSOEClient",
