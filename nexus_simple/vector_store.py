@@ -216,13 +216,18 @@ class VectorMemoryIndex:
 
         if self.db_cfg.backend == "sqlite":
             self.conn = sqlite3.connect(self.db_cfg.db_path)
-            self.conn.execute("PRAGMA journal_mode=WAL")
-            self.conn.execute("PRAGMA synchronous=NORMAL")
-            self.conn.execute(
-                "CREATE TABLE IF NOT EXISTS vec_turns ("
-                "turn_id INTEGER PRIMARY KEY, source TEXT NOT NULL, text TEXT NOT NULL, vec BLOB NOT NULL)"
-            )
-            self._load_sqlite()
+            try:
+                self.conn.execute("PRAGMA journal_mode=WAL")
+                self.conn.execute("PRAGMA synchronous=NORMAL")
+                self.conn.execute(
+                    "CREATE TABLE IF NOT EXISTS vec_turns ("
+                    "turn_id INTEGER PRIMARY KEY, source TEXT NOT NULL, text TEXT NOT NULL, vec BLOB NOT NULL)"
+                )
+                self._load_sqlite()
+            except BaseException:
+                # A partially initialized index must not retain an open database.
+                self.close()
+                raise
         elif self.db_cfg.backend == "faiss":
             import faiss  # noqa: F401
         elif self.db_cfg.backend != "memory":

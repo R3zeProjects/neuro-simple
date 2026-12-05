@@ -8,6 +8,7 @@ import unittest
 from lexical_fixtures import LEXICAL_FIXTURES
 from array import array
 from collections import Counter, defaultdict
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -83,22 +84,43 @@ class PackedSQLiteTests(unittest.TestCase):
             path = str(Path(folder)/'vectors.db')
             cfg = EmbedderConfig(provider='hash_offline', dim=384)
             items = [(i,f'turn_{i}',f'reactor {i} status green sensor') for i in range(500)]
-            idx = VectorMemoryIndex(VectorDBConfig(db_path=path),cfg)
-            idx.add_many(items[:250]); idx.close()
-            idx = VectorMemoryIndex(VectorDBConfig(db_path=path,sqlite_compression=True),cfg)
-            idx.add_many(items[250:]);idx.close()
+            with closing(VectorMemoryIndex(VectorDBConfig(db_path=path), cfg)) as idx:
+                idx.add_many(items[:250])
+            with closing(VectorMemoryIndex(VectorDBConfig(db_path=path, sqlite_compression=True), cfg)) as idx:
+                idx.add_many(items[250:])
             raw_path = str(Path(folder)/'raw.db')
-            reference = VectorMemoryIndex(VectorDBConfig(db_path=raw_path),cfg)
-            reference.add_many(items);reference.close()
-            reference = VectorMemoryIndex(VectorDBConfig(db_path=raw_path),cfg)
-            before=reference.search('reactor 12 status',10);reference.close()
-            idx = VectorMemoryIndex(VectorDBConfig(db_path=path),cfg)
-            self.assertEqual(idx.search('reactor 12 status',10),before)
-            idx.close()
-            with sqlite3.connect(path) as con:
-                sizes=con.execute('SELECT length(vec) FROM vec_turns ORDER BY turn_id').fetchall()
-            self.assertEqual(sizes[0][0],1536)
-            self.assertLess(sizes[-1][0],1536)
+            with closing(VectorMemoryIndex(VectorDBConfig(db_path=raw_path), cfg)) as reference:
+                reference.add_many(items)
+            with closing(VectorMemoryIndex(VectorDBConfig(db_path=raw_path), cfg)) as reference:
+                before = reference.search('reactor 12 status', 10)
+            with closing(VectorMemoryIndex(VectorDBConfig(db_path=path), cfg)) as idx:
+                self.assertEqual(idx.search('reactor 12 status', 10), before)
+            # A sqlite3 connection context commits or rolls back; it does not close.
+            with closing(sqlite3.connect(path)) as con:
+                sizes = con.execute('SELECT length(vec) FROM vec_turns ORDER BY turn_id').fetchall()
+            self.assertEqual(sizes[0][0], 1536)
+            self.assertLess(sizes[-1][0], 1536)
+            # Windows rejects deletion while a database handle remains open.
+            Path(path).unlink()
+            Path(raw_path).unlink()
+
+    def test_failed_open_closes_connection(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'invalid.db')
+            cfg = EmbedderConfig(provider='hash_offline', dim=24)
+            with closing(VectorMemoryIndex(VectorDBConfig(db_path=path), cfg)) as idx:
+                idx.conn.execute('INSERT INTO vec_turns VALUES (?,?,?,?)', (1, 'source', 'invalid', b'NSZ1' + struct.pack('<I', 0xffffffff) + b'x'))
+                idx.conn.commit()
+            con = sqlite3.connect(path)
+            try:
+                with patch.object(vector_store.sqlite3, 'connect', return_value=con):
+                    with self.assertRaisesRegex(ValueError, 'invalid compressed vector size'):
+                        VectorMemoryIndex(VectorDBConfig(db_path=path), cfg)
+                with self.assertRaises(sqlite3.ProgrammingError):
+                    con.execute('SELECT 1')
+                Path(path).unlink()
+            finally:
+                con.close()
 
     def test_public_facade(self):
         with tempfile.TemporaryDirectory() as folder:
