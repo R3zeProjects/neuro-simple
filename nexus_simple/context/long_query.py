@@ -148,4 +148,3 @@ class LongQueryProcessor:
             }
 
         return self.map_reduce_query(giant_query, llm_call, task_instruction=task_instruction, max_prompt_chars=max_prompt_chars)
-

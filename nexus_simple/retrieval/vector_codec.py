@@ -42,5 +42,3 @@ def _decode_sqlite_blob(blob: bytes):
     result = array("f")
     result.frombytes(blob)
     return result
-
-

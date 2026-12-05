@@ -108,5 +108,3 @@ def create_embedder(cfg: EmbedderConfig) -> BaseEmbedder:
             raise ValueError("custom_fn is required when provider='callable'")
         return CallableEmbedder(cfg.custom_fn)
     raise ValueError(f"Unknown embedder provider: {cfg.provider}")
-
-

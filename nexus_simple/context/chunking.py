@@ -41,4 +41,3 @@ def chunk_text(text: str, max_chars: int = 600, overlap: int = 100) -> list[str]
     if cur:
         chunks.append(cur)
     return chunks
-
