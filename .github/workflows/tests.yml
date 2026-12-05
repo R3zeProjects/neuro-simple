@@ -39,10 +39,10 @@ jobs:
           - {os: macos-latest, python: '3.12'}
           - {os: macos-latest, python: '3.13'}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - name: Syntax and stdlib-only regression tests
@@ -51,7 +51,7 @@ jobs:
           python -S -m unittest discover -s tests -p test_offline.py -v
           python -S -m unittest discover -s tests -p test_local_llm.py -v
           python -S -m unittest discover -s tests -p test_resource_paths.py -v
-          python -S -m unittest discover -s tests -p test_round2.py -v
+          python -S -W error::ResourceWarning -m unittest discover -s tests -p test_round2.py -v
 
   python-tests:
     name: Research / ${{ matrix.os }} / Python ${{ matrix.python }}
@@ -67,10 +67,10 @@ jobs:
           - {os: ubuntu-latest, python: '3.13'}
           - {os: windows-latest, python: '3.12'}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
           cache: pip
@@ -90,7 +90,7 @@ jobs:
       - name: Dense versus compact BPCN on the bundled checkpoint
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         run: python benchmarks/bpcn_ab.py --out artifacts/bpcn_ab.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: python-${{ matrix.os }}-${{ matrix.python }}-reports
@@ -106,10 +106,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: pip
@@ -133,10 +133,10 @@ jobs:
           - {os: windows-latest, compiler: MSVC, cmake_args: ''}
           - {os: macos-latest, compiler: AppleClang, cmake_args: ''}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m pip install 'numpy>=1.26'
@@ -146,7 +146,7 @@ jobs:
           cmake --build build/acsoe --config Release --parallel 2
       - name: Native reference and C++ tests
         run: ctest --test-dir build/acsoe --build-config Release --output-on-failure --no-tests=error --output-junit native-results.xml
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: native-${{ matrix.os }}-${{ matrix.compiler }}-reports
@@ -161,10 +161,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m pip install 'numpy>=1.26'
@@ -182,7 +182,7 @@ jobs:
           ASAN_OPTIONS: 'detect_leaks=1:halt_on_error=1'
           UBSAN_OPTIONS: 'halt_on_error=1:print_stacktrace=1'
         run: ctest --test-dir build/sanitizers --output-on-failure --no-tests=error --output-junit native-results.xml
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: sanitizer-reports
@@ -197,10 +197,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: |
@@ -217,20 +217,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: 503059e5d7f4c16eb4c04d5972de495ac74a0a56
           path: _baseline
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: 411d4add3bd1cfd8d9902f36d48a192efff8ed38
           path: _previous
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: pip
@@ -247,7 +247,7 @@ jobs:
           cmake --build _baseline/build/acsoe --parallel 2
       - name: Compare native logits and logical SSD data
         run: python benchmarks/native_ab.py --baseline _baseline --candidate . --out artifacts/native_ab.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: resource-ab-reports
@@ -260,10 +260,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: pip
@@ -276,9 +276,9 @@ jobs:
           python -m venv "$RUNNER_TEMP/nexus-wheel"
           "$RUNNER_TEMP/nexus-wheel/bin/python" -m pip install --no-deps dist/*.whl
           cd "$RUNNER_TEMP"
-          "$RUNNER_TEMP/nexus-wheel/bin/python" -c "import nexus_simple as n; from pathlib import Path; p=Path(n.__file__).parent; assert (p/'native/acsoe/CMakeLists.txt').is_file(); assert (p/'bpcn/weights/svyaz_11_rnc.zip').is_file(); assert n.NexusEngine and n.ACSOEClient and n.WeightOptClient; print('isolated wheel imports and resources passed')"
+          "$RUNNER_TEMP/nexus-wheel/bin/python" -c "import nexus_simple as n; from pathlib import Path; p=Path(n.__file__).parent; assert (p/'native/acsoe/CMakeLists.txt').is_file(); assert (p/'bpcn/weights/svyaz_11_rnc.zip').is_file(); assert (p/'lexical_rules.json').is_file(); assert n.NexusEngine and n.ACSOEClient and n.WeightOptClient; print('isolated wheel imports and resources passed')"
           "$RUNNER_TEMP/nexus-wheel/bin/python" -m pip check
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: nexus-simple-python-distributions
           path: dist/*
@@ -290,11 +290,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: |
@@ -307,7 +307,7 @@ jobs:
       - name: Advisory dependency vulnerability scan
         continue-on-error: true
         run: python -m pip_audit --local --skip-editable --format json --output dependency-audit.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: dependency-audit-report
