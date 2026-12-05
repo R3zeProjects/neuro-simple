@@ -30,4 +30,4 @@ include = ["nexus_simple*"]
 [tool.setuptools.package-data]
 "nexus_simple.bpcn" = ["weights/*.zip"]
 
-"nexus_simple" = ["native/acsoe/CMakeLists.txt", "native/acsoe/include/acsoe/*.hpp", "native/acsoe/src/*.cpp", "native/acsoe/src/*.hpp", "native/acsoe/apps/*.cpp", "native/acsoe/tests/*.cpp", "native/acsoe/tests/*.hpp", "native/acsoe/tests/*.py", "native/acsoe/examples/*", "native/acsoe/*.md", "native/acsoe/*.log"]
+"nexus_simple" = ["lexical_rules.json", "native/acsoe/CMakeLists.txt", "native/acsoe/include/acsoe/*.hpp", "native/acsoe/src/*.cpp", "native/acsoe/src/*.hpp", "native/acsoe/apps/*.cpp", "native/acsoe/tests/*.cpp", "native/acsoe/tests/*.hpp", "native/acsoe/tests/*.py", "native/acsoe/examples/*", "native/acsoe/*.md", "native/acsoe/*.log"]

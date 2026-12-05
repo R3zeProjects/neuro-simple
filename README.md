@@ -210,3 +210,7 @@ ACSOE is experimental and supports a restricted set of GGUF metadata and tensor 
 ## Resource verification and CI
 
 See [resource engineering and verification](docs/PERFORMANCE.md) for the opt-in performance policies, reproducible A/B commands, resource metrics, and limitations. Active tests are under `tests/`; repeatable resource benchmarks are under `benchmarks/`. The public package import paths and historical research directories remain unchanged.
+
+## Lexical resources
+
+The controlled grammar, normalization rules, lexical safety filters and multilingual vocabulary are stored as declarative UTF-8 data in `nexus_simple/lexical_rules.json`. Runtime source code uses the same language-independent processing path. The default grammar and lookup behavior are unchanged.

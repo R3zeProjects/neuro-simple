@@ -9,6 +9,7 @@ import math,re
 from heapq import nsmallest
 from functools import partial
 from .language import terms
+from .lexical_data import LEXICAL_RULES
 from .store import CapacityError
 
 try:
@@ -16,7 +17,7 @@ try:
 except ImportError:
     _np = None
 
-STOP=set('a an the is are was were be been to for of in on at as by and or with it its what which who when where how do does did have had has would could can from that this их его её это на в с и или для от по из у как что кто где когда какой какая какие был была будет ли'.split())
+STOP=set(LEXICAL_RULES['stop_words'])
 
 def tokens(text):return [t for t in terms(text) if t not in STOP and len(t)>1]
 @dataclass(frozen=True,slots=True)

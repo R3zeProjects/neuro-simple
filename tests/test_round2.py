@@ -5,6 +5,7 @@ import sqlite3
 import struct
 import tempfile
 import unittest
+from lexical_fixtures import LEXICAL_FIXTURES
 from array import array
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -109,7 +110,7 @@ class PackedSQLiteTests(unittest.TestCase):
     def test_cached_hash_exact(self):
         import hashlib, re
         _token_hashes.cache_clear()
-        texts=['Sensor alpha alpha 73','Датчик альфа 73','x'*90,'','sensor alpha alpha 73']
+        texts=['Sensor alpha alpha 73',LEXICAL_FIXTURES['test_round2_6'],'x'*90,'','sensor alpha alpha 73']
         for dim in (3,384,1024):
             expected=[]
             for text in texts:

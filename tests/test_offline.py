@@ -1,6 +1,7 @@
 """Standard-library contract tests; run with or without optional numerical packages."""
 import tempfile
 import unittest
+from lexical_fixtures import LEXICAL_FIXTURES
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,7 +11,7 @@ from nexus_simple.local_llm import LocalLLMClient, LocalLLMReply
 
 class OfflineTests(unittest.TestCase):
     def test_chunks_are_bounded(self):
-        for text in ('', 'hello', 'Short. ' + 'x' * 1000, 'Коротко. ' + 'я' * 700):
+        for text in ('', 'hello', 'Short. ' + 'x' * 1000, LEXICAL_FIXTURES['test_offline_1'] + LEXICAL_FIXTURES['test_offline_3'] * 700):
             parts = chunk_text(text, max_chars=64, overlap=8)
             self.assertTrue(all(0 < len(part) <= 64 for part in parts))
             if text:
@@ -48,12 +49,12 @@ class OfflineTests(unittest.TestCase):
             embed = EmbedderConfig(provider='hash_offline', dim=24)
             idx = VectorMemoryIndex(cfg, embed)
             self.assertEqual(idx.search('test'), [])
-            idx.add_many([(1, 'source', 'alpha'), (2, 'source', 'реактор'), (3, 'source', 'beta')])
-            expected = idx.search('реактор', 3)
+            idx.add_many([(1, 'source', 'alpha'), (2, 'source', LEXICAL_FIXTURES['test_offline_5']), (3, 'source', 'beta')])
+            expected = idx.search(LEXICAL_FIXTURES['test_offline_2'], 3)
             idx.close()
             idx = VectorMemoryIndex(cfg, embed)
             try:
-                actual = idx.search('реактор', 3)
+                actual = idx.search(LEXICAL_FIXTURES['test_offline_4'], 3)
                 self.assertEqual([x.turn_id for x in actual], [x.turn_id for x in expected])
                 for a, b in zip(actual, expected):
                     self.assertAlmostEqual(a.score, b.score, places=6)

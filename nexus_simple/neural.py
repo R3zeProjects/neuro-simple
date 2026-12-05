@@ -1,4 +1,4 @@
-"""Small bilingual multi-head span and intent network. All surface fields are copied
+"""Small multi-head span and intent network. All surface fields are copied
 from observed text. Labels enter only training. No vocabulary of object identities.
 """
 from __future__ import annotations

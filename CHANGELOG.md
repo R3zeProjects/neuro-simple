@@ -24,11 +24,11 @@
 
 ### Fixed
 - **Lazy `torch` import (`neural.py`):** Allowed `Session` and `SVYAZ` to run in pure Python without PyTorch when `router=False`.
-- **Optional `nltk` fallback (`language.py`):** Added built-in lightweight EN/RU stemmer fallback and removed duplicate module-level imports.
-- **Russian grammar & declensions (`patterns.py`):**
-  - Added frequency retuning forms (`перенастроена на частоту`, `переключена на частоту`).
-  - Added Russian case designators (`узла`, `шлюза`, `сервера`, `роутера`, `контура`).
-  - Fixed greedy `status` pattern ordering so `состояние/режим работы {E}` matches before `{E} {V_STATUS_RU}`.
+- **Optional `nltk` fallback (`language.py`):** Added built-in lightweight stemmer fallback and removed duplicate module-level imports.
+- **Controlled grammar and entity normalization (`patterns.py`):**
+  - Added frequency retuning forms.
+  - Added grammatical variants for node, gateway, server, router, and circuit designators.
+  - Fixed greedy status pattern ordering so explicit state and operating-mode patterns precede generic entity-status patterns.
 - **Persistence & retrieval bugs (`memory.py`, `controller.py`, `vector_store.py`):**
   - Restored `EvidenceIndex` and `turn_count` from SQLite on `save_dir` reopen.
   - Focused giant-query retrieval on the trailing question (`question[-350:]`) so large diagnostic payloads do not dilute embeddings.

@@ -8,6 +8,7 @@ from typing import Callable
 from .controller import ControllerContext, SVYAZContextController, SVYAZControllerConfig
 from .local_llm import LOCAL_LLM_PRESETS, LocalLLMClient, LocalLLMConfig
 from .vector_store import EmbedderConfig, VectorDBConfig
+from .lexical_data import LEXICAL_RULES
 
 
 def chunk_text(text: str, max_chars: int = 600, overlap: int = 100) -> list[str]:
@@ -345,7 +346,8 @@ class NexusMemory:
 
         # Dynamic fact adaptation: scale top_k & min_score by query length, memory size, and BPCN gate
         n_items = len(self.ctrl.vec_db._items) if self.ctrl.vec_db else 0
-        is_complex = len(question) > 120 or (" and " in question.lower()) or (" и " in question.lower())
+        lowered = question.lower()
+        is_complex = len(question) > 120 or any(marker in lowered for marker in LEXICAL_RULES['retrieval']['complexity_markers'])
         dyn_top_k = 2 if (not is_complex and n_items < 30) else (6 if is_complex or n_items > 150 else 4)
         dyn_min_score = 0.30 if is_complex else 0.35
 
@@ -455,7 +457,7 @@ class NexusMemory:
         if (self.literal_fact_reply and system_prompt is None
                 and len(question) <= 600 and ctx.mode == "exact_fact"
                 and ctx.retrieved_value is not None
-                and re.fullmatch(r"(?:lookup|read|найди|прочитай)\s+[^|\r\n]+\|[^|\r\n]+", question.strip(), re.I)):
+                and re.fullmatch(LEXICAL_RULES['retrieval']['exact_lookup'], question.strip(), re.I)):
             from .language import canonical
             proposal = canonical(question)
             if proposal is not None and proposal.intent == "read" and proposal.route == "canonical":

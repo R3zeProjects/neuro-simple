@@ -1,0 +1,2 @@
+include tests/lexical_fixtures.py
+recursive-include tests/fixtures *.json

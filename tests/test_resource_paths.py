@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from lexical_fixtures import LEXICAL_FIXTURES
 from unittest.mock import patch
 from nexus_simple import NexusMemory
 from nexus_simple.local_llm import LocalLLMReply, LocalLLMClient
@@ -31,11 +32,11 @@ class ResourcePaths(unittest.TestCase):
 
     def test_unicode_and_revision(self):
         with tempfile.TemporaryDirectory() as d, self.make_memory(d, True) as m:
-            self.assertEqual(m.ingest('запомни Реактор|статус|активен'), 'written')
-            self.assertEqual(m.ingest('запомни Реактор|статус|отключён'), 'written')
+            self.assertEqual(m.ingest(LEXICAL_FIXTURES['test_resource_paths_7']), 'written')
+            self.assertEqual(m.ingest(LEXICAL_FIXTURES['test_resource_paths_8']), 'written')
             with patch.object(LocalLLMClient, 'chat') as call:
-                r=m.ask('найди Реактор|статус')
-                self.assertEqual(r['answer'], 'отключён')
+                r=m.ask(LEXICAL_FIXTURES['test_resource_paths_9'])
+                self.assertEqual(r['answer'], LEXICAL_FIXTURES['test_resource_paths_10'])
                 call.assert_not_called()
 
     def test_hybrid_not_bypassed(self):
