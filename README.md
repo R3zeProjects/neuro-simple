@@ -214,3 +214,11 @@ See [resource engineering and verification](docs/PERFORMANCE.md) for the opt-in 
 ## Lexical resources
 
 The controlled grammar, normalization rules, lexical safety filters and multilingual vocabulary are stored as declarative UTF-8 data in `nexus_simple/lexical_rules.json`. Runtime source code uses the same language-independent processing path. The default grammar and lookup behavior are unchanged.
+
+## Modular configuration and distributed experts
+
+The stable public API now assembles replaceable, per-instance backends. `NexusConfig` groups storage, retrieval, context, local LLM, BPCN, WeightOpt, ACSOE and distributed settings. `ComponentFactories` accepts independent implementations of the fact store, evidence index, embedding provider, vector index, context policy, chunker, rank fusion, long-query processor, text client and expert runtime. Existing keyword-based APIs remain supported.
+
+The optional `nexus-other` v0.8 numeric expert subsystem is available through `pip install -e '.[distributed]'` and `python -m nexus_simple.distributed`. It supports local or explicit remote numeric prediction with TCP/TLS, version-checked replicas, bounded batching and byte pacing; it is **not** a distributed text LLM. It stays disabled unless configured and loads expert models only on demand.
+
+See [modular architecture and backend contracts](docs/MODULAR_ARCHITECTURE.md), [distributed configuration](docs/DISTRIBUTED_RUNTIME.md), and [example settings](examples/nexus-config.json).
